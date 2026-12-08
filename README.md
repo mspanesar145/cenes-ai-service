@@ -35,3 +35,8 @@ Database serializes conservative reservations globally; default 2M reserved toke
 
 ## Verification status
 Seven local mock/unit tests pass. Python syntax checked. No live OpenAI, PostgreSQL, Kafka, AWS or Java integration tests run. API paths were checked against supplied Event, Availability, Calendar and Chat archives; actual deployed contracts may differ. Review JWT claims, friend DTO and privacy checks with current Java sources. No claim of production readiness. No LangGraph/LangChain dependency: bounded tool orchestration implemented directly for clarity. Add persistent conversation, chat indexing, token streaming, integration tests and reliable Kafka reindex before full production rollout.
+
+## LangChain / LangGraph staging upgrade
+Uses ChatOpenAI, OpenAIEmbeddings, LangChain Document and a bounded LangGraph model/tool workflow. Existing SQL hybrid retrieval (RRF) and per-user authorization remain intact. Index refresh is authenticated and on demand; the existing Kafka worker invalidates records only and is not started by the web container. No privileged background indexing, MCP transport, persistent conversation checkpoints, credit wallet, or write actions are implemented in this revision. SSE emits status and final result, not token deltas. Existing conservative token reservations remain; tune only after measuring usage. Mock tests do not exercise live model or graph dependencies.
+
+Stage workflow deploys updates to an already bootstrapped ECS service/task. Run migrations and initial infrastructure setup per deploy/DEPLOY.md first; verify service discovery and JWT settings. Configure Stage variable AWS_DEPLOY_ROLE_ARN and repository OIDC trust for environment Stage. Never commit API keys.

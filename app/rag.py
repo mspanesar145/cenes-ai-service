@@ -11,7 +11,9 @@ async def index(client):
     events,truncated=await client.events(); count=0
     for e in events:
         if e.get('eventType')=='ME_TIME' or e.get('visibility')=='PRIVATE': continue
-        body=json.dumps(document(e),ensure_ascii=False)[:4000]
+        from langchain_core.documents import Document
+        doc=Document(page_content=json.dumps(document(e),ensure_ascii=False)[:4000],metadata={"event_id":str(e["id"]),"user_id":client.p.user_id})
+        body=doc.page_content
         if not settings.mock_mode:
             async with store.connection() as c:
                 cur=await c.execute('SELECT body FROM ai_documents WHERE user_id=%s AND event_id=%s',(client.p.user_id,e['id']))
