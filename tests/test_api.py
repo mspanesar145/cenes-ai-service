@@ -19,3 +19,8 @@ def test_draft_invalid():
     with pytest.raises(ValueError): Draft(title='test',startTime='2027-01-01T10:00:00Z',endTime='2027-01-01T09:00:00Z',timezone='UTC')
 def test_search(client): assert client.post('/api/v1/ai/search',json={'message':'birthday'},headers={'Authorization':'Bearer local-demo'}).json()=={'events':[]}
 def test_stream(client): assert 'event: result' in client.post('/api/v1/ai/chat/stream',json={'message':'hello'},headers={'Authorization':'Bearer local-demo'}).text
+
+
+def test_calendar_disabled():
+    from app.agent import TOOLS
+    assert "calendar" not in {t["name"] for t in TOOLS}

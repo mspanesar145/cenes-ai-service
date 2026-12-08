@@ -9,17 +9,23 @@ async def connection():
     async with await psycopg.AsyncConnection.connect(s.database_url,connect_timeout=5) as conn:
         yield conn
 
-async def reserve(user_id, tokens=50000):
+async def reserve(user_id, tokens=0, *, request=False):
     if s.mock_mode: return
     async with connection() as c:
-        # Serialize reservations across replicas and enforce global monthly token ceiling.
         await c.execute('SELECT pg_advisory_xact_lock(841903)')
         cur=await c.execute("SELECT coalesce(sum(reserved_tokens),0) FROM ai_usage WHERE day>=date_trunc('month',CURRENT_DATE)")
         if (await cur.fetchone())[0]+tokens>s.monthly_token_budget: raise HTTPException(429,'Monthly AI budget reached')
         cur=await c.execute('SELECT requests FROM ai_usage WHERE user_id=%s AND day=CURRENT_DATE',(user_id,))
         row=await cur.fetchone()
-        if row and row[0]>=s.daily_requests: raise HTTPException(429,'Daily AI limit reached')
-        await c.execute('INSERT INTO ai_usage VALUES (%s,CURRENT_DATE,1,%s) ON CONFLICT(user_id,day) DO UPDATE SET requests=ai_usage.requests+1,reserved_tokens=ai_usage.reserved_tokens+excluded.reserved_tokens',(user_id,tokens))
+        if request and row and row[0]>=s.daily_requests: raise HTTPException(429,'Daily AI limit reached')
+        cur=await c.execute('INSERT INTO ai_usage VALUES (%s,CURRENT_DATE,%s,%s) ON CONFLICT(user_id,day) DO UPDATE SET requests=ai_usage.requests+excluded.requests,reserved_tokens=ai_usage.reserved_tokens+excluded.reserved_tokens RETURNING day',(user_id,int(request),tokens))
+        return (await cur.fetchone())[0]
+
+async def settle(user_id, day, reserved, actual):
+    if s.mock_mode or actual is None: return
+    async with connection() as c:
+        await c.execute('SELECT pg_advisory_xact_lock(841903)')
+        await c.execute('UPDATE ai_usage SET reserved_tokens=reserved_tokens+%s WHERE user_id=%s AND day=%s',(actual-reserved,user_id,day))
 
 async def upsert(user,event,body,vector):
     async with connection() as c:

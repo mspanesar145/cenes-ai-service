@@ -1,9 +1,15 @@
 from datetime import datetime
 from uuid import UUID
+from typing import Literal
 from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, model_validator
 
+class HistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1,max_length=4000)
+
 class Question(BaseModel):
+    history: list[HistoryTurn] = Field(default_factory=list,max_length=12)
     message: str = Field(min_length=1,max_length=2000)
     event_id: UUID | None = None
     timezone: str = 'UTC'

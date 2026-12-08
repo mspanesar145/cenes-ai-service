@@ -32,8 +32,6 @@ class CenesClient:
     async def chat(self,event_id):
         await self.event(event_id)
         return await self.get(s.chat_url,f'/api/v1/events/{UUID(str(event_id))}/chat/messages',{'size':30})
-    async def calendar(self,start,end):
-        return await self.get(s.calendar_url,'/api/calendar/google/events',{'startAt':start,'endAt':end})
     async def friends(self):
         return await self.get(s.event_url,'/api/v1/events/friends',{'page':0,'size':100})
     async def availability(self, start, end, member_ids):
