@@ -9,7 +9,7 @@ async def quick(client,q,now):
         if q.action=='celebrations':
             if e.get('eventType')=='ME_TIME': continue
             text=' '.join(str(e.get(k) or '') for k in ('title','description')).casefold()
-            if not any(k in text for k in ('birthday','wedding','marriage','baby shower','anniversary','party','celebration','engagement')): continue
+            if not any(k in text for k in ('birthday','wedding','marriage','baby shower','anniversary','party','celebration','engagement','vyah','viah','shaadi','shadi','ਵਿਆਹ','शादी')): continue
         else:
             try:
                 a=datetime.fromisoformat(e['startTime'].replace('Z','+00:00')); b=datetime.fromisoformat(e['endTime'].replace('Z','+00:00'))
@@ -19,4 +19,4 @@ async def quick(client,q,now):
     matches.sort(key=lambda e:str(e.get('startTime')))
     answer='\n'.join(f"• {e['title']} — {e['startTime']}" for e in matches[:30]) or 'No matching events found.'
     if truncated or len(matches)>30: answer+='\nResults are limited; more events may exist.'
-    return {'answer':answer,'draft':None,'sources':[],'usage':{'input_tokens':0,'output_tokens':0}}
+    return {'answer':answer,'draft':None,'sources':[],'events':matches[:30],'truncated':truncated or len(matches)>30,'usage':{'input_tokens':0,'output_tokens':0}}
