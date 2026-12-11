@@ -52,6 +52,10 @@ class CenesClient:
         allowed={self.p.user_id}|{str(x.get('userId')) for x in friends if isinstance(x,dict)}
         ids=[str(UUID(str(x))) for x in member_ids]
         if not ids or len(ids)>500 or not set(ids)<=allowed: raise HTTPException(403,'Guests must be verified friends')
+        return await self.check_verified_availability(start,end,ids)
+    async def check_verified_availability(self,start,end,ids):
+        # Internal only: caller must verify IDs against authenticated friends.
+        if s.mock_mode: raise HTTPException(503,"Live availability disabled")
         a,b=datetime.fromisoformat(start.replace('Z','+00:00')),datetime.fromisoformat(end.replace('Z','+00:00'))
         if not a.tzinfo or not b.tzinfo or b<=a or b-a>timedelta(days=1): raise ValueError('Invalid availability interval')
         try:
