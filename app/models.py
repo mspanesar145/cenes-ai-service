@@ -11,6 +11,7 @@ class HistoryTurn(BaseModel):
 class Question(BaseModel):
     history: list[HistoryTurn] = Field(default_factory=list,max_length=12)
     message: str = Field(min_length=1,max_length=2000)
+    action: Literal["this_week","next_week","celebrations"] | None = None
     event_id: UUID | None = None
     timezone: str = 'UTC'
     @model_validator(mode='after')
@@ -26,7 +27,8 @@ class Draft(BaseModel):
     startTime: datetime
     endTime: datetime
     timezone: str
-    guest_names: list[str] = Field(default_factory=list,max_length=20)
+    guest_ids: list[UUID] = Field(default_factory=list,max_length=499)
+    guest_names: list[str] = Field(default_factory=list,max_length=499)
     @model_validator(mode='after')
     def validate_times(self):
         if not self.startTime.tzinfo or not self.endTime.tzinfo or self.endTime <= self.startTime:

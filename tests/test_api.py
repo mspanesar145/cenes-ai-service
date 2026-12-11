@@ -24,3 +24,10 @@ def test_stream(client): assert 'event: result' in client.post('/api/v1/ai/chat/
 def test_calendar_disabled():
     from app.agent import TOOLS
     assert "calendar" not in {t["name"] for t in TOOLS}
+
+def test_verified_guests():
+    from app.agent import resolve_guests
+    uid='12345678-1234-1234-1234-123456789abc'
+    d=Draft(title='Dinner',startTime='2027-01-01T10:00:00Z',endTime='2027-01-01T12:00:00Z',timezone='UTC',guest_names=['Neha'])
+    assert resolve_guests(d,[{'userId':uid,'displayName':'Neha'}],'owner')==[{'userId':uid,'displayName':'Neha'}]
+    with pytest.raises(ValueError): resolve_guests(d,[],'owner')
