@@ -57,6 +57,7 @@ class Question(BaseModel):
         return self
 
 class Draft(BaseModel):
+    eventType: Literal["NORMAL", "ME_TIME"] = "NORMAL"
     title: str = Field(min_length=1,max_length=200)
     description: str = Field(default='',max_length=2000)
     location: str = Field(default='',max_length=500)

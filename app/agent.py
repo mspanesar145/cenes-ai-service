@@ -90,6 +90,7 @@ async def run(client,q):
                 elif name=='availability': data=await client.availability(a['start'],a['end'],a['member_ids'])
                 elif name=='draft':
                     d=Draft.model_validate(a)
+                    if d.eventType=="ME_TIME": raise ValueError("Use plan_event for personal time")
                     if d.startTime<=now: raise ValueError('Draft must be in future')
                     friends=await client.friends() if d.guest_ids or d.guest_names else []
                     guests=resolve_guests(d,friends,client.p.user_id)

@@ -61,3 +61,20 @@ def test_single_date_named_guest_fallback(monkeypatch):
     r=asyncio.run(schedule(Monthly(),q,NOW))
     assert r['slots'] and all(x['draft']['startTime'].startswith('2027-01-01') for x in r['slots'])
     assert r['slots'][0]['draft']['title']=='Birthday celebration'
+
+@pytest.mark.parametrize('busy',[False,True])
+def test_private_me_time(monkeypatch,busy):
+    monkeypatch.setattr(settings,'mock_mode',False)
+    class Personal(Client):
+        async def friends(self): raise AssertionError('Personal time must not fetch friends')
+        async def check_verified_availability(self,a,b,ids):
+            assert ids==[OWNER]
+            return {'members':[{'userId':OWNER,'status':'BUSY' if busy else 'AVAILABLE'}]}
+    q=Question(message='Me Time',action='plan_smart',timezone='Asia/Kuala_Lumpur',planning={'kind':'me_time','day':'tomorrow','location':'ignored','title':'Reading break'})
+    r=asyncio.run(schedule(Personal(),q,NOW))
+    assert r['usage']['input_tokens']==0
+    if busy: assert not r['slots']
+    else:
+        assert r['slots']
+        for slot in r['slots']:
+            d=slot['draft']; assert d['eventType']=='ME_TIME' and d['title']=='Reading break' and not d['location'] and not d['guests'] and not d['guest_ids']

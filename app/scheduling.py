@@ -97,10 +97,12 @@ async def schedule(client,q,now):
     if q.action=='plan_dinner': title='Dinner with Friends'
     if plan.title: title=plan.title
     for a,b,status,n in selected:
-        d=Draft(title=title,description=title,location=plan.location,startTime=a,endTime=b,timezone=q.timezone,guest_ids=[g['userId'] for g in guests],guest_names=[g['displayName'] for g in guests]).model_dump(mode='json'); d['guests']=guests
+        d=Draft(eventType="ME_TIME" if personal else "NORMAL",title=title,description=title,location="" if personal else plan.location,startTime=a,endTime=b,timezone=q.timezone,guest_ids=[g['userId'] for g in guests],guest_names=[g['displayName'] for g in guests]).model_dump(mode='json'); d['guests']=guests
         result['slots'].append({'draft':d,'available':n,'total':len(ids),'ownerAvailable':True,'members':[dict(g,status=status[g['userId']]) for g in guests],'reason':('A free period in your schedule.' if personal else 'This time works for you and every invited friend.') if n==len(ids) else 'Some invited friends are busy.'})
     if full:
         answer = ('I found a free period for you to take a break.' if personal else 'I found a suitable time for your event when everyone is available.')
+        if personal and selected:
+            answer = 'I found a suitable personal break on ' + selected[0][0].strftime('%A, %d %B') + '. You can review a private Me Time draft.'
         if len(selected)>1: answer += ' Here is my recommendation, along with other suitable options.'
     elif selected: answer='No fully available slot was confirmed. These alternatives have busy guests.'
     else: answer='No suitable slot was confirmed.'
