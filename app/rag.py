@@ -5,7 +5,7 @@ from .llm import embed
 from .config import settings
 
 def document(e):
-    return {k:e.get(k) for k in ('id','title','description','location','startTime','endTime','status','eventType')}
+    return {k:e.get(k) for k in ('id','title','description','location','startTime','endTime','status','eventType','imageUrl')}
 
 async def index(client):
     events,truncated=await client.events(); count=0
@@ -25,6 +25,7 @@ async def index(client):
 
 async def retrieve(client,query):
     if settings.mock_mode: return []
+    await index(client)
     ids=await store.search(client.p.user_id,query,await embed(query,client.p.user_id)); results=[]
     for eid in ids:
         try: e=await client.event(eid)

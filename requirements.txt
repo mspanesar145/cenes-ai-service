@@ -8,3 +8,5 @@ confluent-kafka>=2.8,<3
 langchain-core>=0.3.79,<2
 langchain-openai>=0.3.35,<2
 langgraph>=0.6.7,<2
+
+mcp>=1.12,<2
