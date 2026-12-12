@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, date
 from uuid import UUID
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -14,11 +14,24 @@ class Planning(BaseModel):
     duration_hours: Literal[1,2,3]
     location: str = Field(default="",max_length=500)
 
+class EventFilter(BaseModel):
+    category: Literal['all','birthday','wedding','baby_shower','anniversary','party'] = 'all'
+    period: Literal['all','upcoming','this_week','next_week','this_month','custom'] = 'all'
+    start_date: date | None = None
+    end_date: date | None = None
+    @model_validator(mode='after')
+    def dates(self):
+        if self.period == 'custom':
+            if not self.start_date or not self.end_date or self.end_date < self.start_date or (self.end_date-self.start_date).days > 366 or self.end_date.year >= 9999:
+                raise ValueError('Choose a valid date range of up to 367 days')
+        return self
+
 class Question(BaseModel):
     history: list[HistoryTurn] = Field(default_factory=list,max_length=12)
     message: str = Field(min_length=1,max_length=2000)
     action: Literal["this_week","next_week","celebrations","plan_dinner"] | None = None
     planning: Planning | None = None
+    event_filter: EventFilter | None = None
     event_id: UUID | None = None
     timezone: str = 'UTC'
     @model_validator(mode='after')
