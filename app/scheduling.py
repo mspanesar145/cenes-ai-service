@@ -37,6 +37,9 @@ async def schedule(client,q,now):
     personal=plan.kind in ('me_time','relax')
     friends=[] if personal else await client.friends()
     guests=[{'userId':str(x['userId']),'displayName':x.get('displayName') or 'Friend'} for x in friends if str(x['userId'])!=client.p.user_id]
+    if not personal and (plan.guest_names or plan.guest_ids):
+        from .agent import resolve_guests
+        guests=resolve_guests(plan,friends,client.p.user_id)
     if len(guests)>499: raise HTTPException(422,'Too many guests')
     if not guests and not personal: return dict(result,answer='No friends found to plan with.')
     ids=[client.p.user_id]+[g['userId'] for g in guests]
@@ -47,9 +50,10 @@ async def schedule(client,q,now):
         if hasattr(client,'monthly_verified_availability'):
             try:
                 data=await client.monthly_verified_availability(*key,q.timezone,ids)
-                return [(a,b,data.get(a.date().isoformat())) for a,b in pairs]
-            except (HTTPException,ValueError,KeyError,TypeError): return [(a,b,None) for a,b in pairs]
-        out=[]
+                out=[(a,b,data[a.date().isoformat()]) for a,b in pairs if a.date().isoformat() in data]
+                pairs=[(a,b) for a,b in pairs if a.date().isoformat() not in data]
+            except (HTTPException,ValueError,KeyError,TypeError): out=[]
+        else: out=[]
         for a,b in pairs:
             try:
                 data=await client.check_verified_availability(a.isoformat(),b.isoformat(),ids)
@@ -76,7 +80,7 @@ async def schedule(client,q,now):
         return (n,free_by_day[a.date()],int(a.weekday()>=4 and not personal),-abs(a.hour+a.minute/60-target),-a.timestamp())
     ranked=sorted(valid,key=score,reverse=True)
     full=[x for x in ranked if x[3]==len(ids)]
-    pool=full or ranked
+    pool=full or (ranked if plan.majority else [])
     if plan.majority and not full: pool=[x for x in pool if (x[3]-1)*2>len(guests)]
     selected=[]; days=set()
     for x in pool:
@@ -91,6 +95,7 @@ async def schedule(client,q,now):
         if x not in selected: selected.append(x)
     title={'dinner':'Dinner with Friends','birthday':'Birthday Party','me_time':'Me Time','relax':'Relaxing Me Time'}.get(plan.kind,'Get-together with Friends')
     if q.action=='plan_dinner': title='Dinner with Friends'
+    if plan.title: title=plan.title
     for a,b,status,n in selected:
         d=Draft(title=title,description=title,location=plan.location,startTime=a,endTime=b,timezone=q.timezone,guest_ids=[g['userId'] for g in guests],guest_names=[g['displayName'] for g in guests]).model_dump(mode='json'); d['guests']=guests
         result['slots'].append({'draft':d,'available':n,'total':len(ids),'ownerAvailable':True,'members':[dict(g,status=status[g['userId']]) for g in guests],'reason':f'{free_by_day[a.date()]} fully available candidate times on this date.' if n==len(ids) else 'Some invited friends are busy.'})

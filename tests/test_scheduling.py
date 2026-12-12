@@ -30,6 +30,7 @@ def test_schedule(monkeypatch,mode):
     r=asyncio.run(schedule(c,question(),NOW))
     assert c.calls==1 and r['usage']['input_tokens']==0
     if mode=='error': assert not r['slots'] and 'incomplete' in r['answer']
+    elif mode=='busy': assert not r['slots']
     else:
         assert len(r['slots'])==3
         assert r['slots'][0]['available']==(2 if mode=='free' else 1)
@@ -50,3 +51,13 @@ def test_full_week_ranked(monkeypatch):
     assert {x['draft']['startTime'][:10] for x in r['slots']}=={'2026-12-14','2026-12-18','2026-12-20'}
     assert min(c.seen)=='09:00' and max(c.seen)=='19:00'
     assert r['planning_context']['duration_hours']==2
+
+
+def test_single_date_named_guest_fallback(monkeypatch):
+    monkeypatch.setattr(settings,'mock_mode',False)
+    class Monthly(Client):
+        async def monthly_verified_availability(self,*args): raise HTTPException(502)
+    q=Question(message='Birthday',timezone='Asia/Kuala_Lumpur',planning={'start_date':'2027-01-01','duration_hours':3,'kind':'birthday','guest_names':['Friend'],'title':'Birthday celebration'})
+    r=asyncio.run(schedule(Monthly(),q,NOW))
+    assert r['slots'] and all(x['draft']['startTime'].startswith('2027-01-01') for x in r['slots'])
+    assert r['slots'][0]['draft']['title']=='Birthday celebration'

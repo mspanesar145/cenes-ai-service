@@ -1,4 +1,7 @@
 import json
+import logging
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi import FastAPI, Depends
 from fastapi.responses import StreamingResponse
 from .security import authenticate, Principal
@@ -9,6 +12,11 @@ from .rag import index, retrieve
 from .store import reserve
 from .config import settings
 app=FastAPI(title='Cenes AI Service',version='0.2.0', docs_url='/docs' if settings.mock_mode else None, redoc_url=None, openapi_url='/openapi.json' if settings.mock_mode else None)
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    errors=[{'loc':e['loc'],'type':e['type'],'msg':'Invalid request field'} for e in exc.errors()]
+    logging.getLogger('uvicorn.error').warning('AI_REQUEST_VALIDATION fields=%s',errors)
+    return JSONResponse(status_code=422,content={'detail':errors})
 @app.get('/actuator/health')
 def health(): return {'status':'UP','mock':settings.mock_mode}
 @app.post('/api/v1/ai/chat')

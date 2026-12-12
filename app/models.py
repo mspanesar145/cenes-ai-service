@@ -9,16 +9,20 @@ class HistoryTurn(BaseModel):
     content: str = Field(min_length=1,max_length=4000)
 
 class Planning(BaseModel):
-    day: Literal["today","tomorrow","weekend","next_week","this_week","this_month","next_month"]
+    day: Literal["today","tomorrow","weekend","next_week","this_week","this_month","next_month"] = "next_week"
     after_hour: int = Field(default=0,ge=0,le=23)
     duration_hours: int = Field(default=2,ge=1,le=8)
     end_hour: int = Field(default=21,ge=1,le=23)
     kind: Literal["general","dinner","birthday","me_time","relax"] = "general"
     majority: bool = False
+    guest_names: list[str] = Field(default_factory=list,max_length=499)
+    guest_ids: list[UUID] = Field(default_factory=list,max_length=499)
+    title: str = Field(default="",max_length=200)
     start_date: date | None = None
     end_date: date | None = None
     @model_validator(mode="after")
     def bounds(self):
+        if self.start_date and not self.end_date: self.end_date = self.start_date
         if bool(self.start_date)!=bool(self.end_date) or (self.start_date and (self.end_date < self.start_date or (self.end_date-self.start_date).days>30)):
             raise ValueError("Planning range must be at most 31 days")
         return self
