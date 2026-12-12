@@ -9,9 +9,19 @@ class HistoryTurn(BaseModel):
     content: str = Field(min_length=1,max_length=4000)
 
 class Planning(BaseModel):
-    day: Literal["today","tomorrow","weekend","next_week"]
-    after_hour: Literal[0,17,18,19]
-    duration_hours: Literal[1,2,3]
+    day: Literal["today","tomorrow","weekend","next_week","this_week","this_month","next_month"]
+    after_hour: int = Field(default=0,ge=0,le=23)
+    duration_hours: int = Field(default=2,ge=1,le=8)
+    end_hour: int = Field(default=21,ge=1,le=23)
+    kind: Literal["general","dinner","birthday","me_time","relax"] = "general"
+    majority: bool = False
+    start_date: date | None = None
+    end_date: date | None = None
+    @model_validator(mode="after")
+    def bounds(self):
+        if bool(self.start_date)!=bool(self.end_date) or (self.start_date and (self.end_date < self.start_date or (self.end_date-self.start_date).days>30)):
+            raise ValueError("Planning range must be at most 31 days")
+        return self
     location: str = Field(default="",max_length=500)
 
 class EventFilter(BaseModel):
@@ -29,14 +39,15 @@ class EventFilter(BaseModel):
 class Question(BaseModel):
     history: list[HistoryTurn] = Field(default_factory=list,max_length=12)
     message: str = Field(min_length=1,max_length=2000)
-    action: Literal["this_week","next_week","celebrations","plan_dinner"] | None = None
+    action: Literal["this_week","next_week","celebrations","plan_dinner","plan_smart"] | None = None
     planning: Planning | None = None
+    planning_context: Planning | None = None
     event_filter: EventFilter | None = None
     event_id: UUID | None = None
     timezone: str = 'UTC'
     @model_validator(mode='after')
     def zone(self):
-        if self.action=="plan_dinner" and self.planning is None: raise ValueError("Planning parameters required")
+        if self.action in ("plan_dinner","plan_smart") and self.planning is None: raise ValueError("Planning parameters required")
         try: ZoneInfo(self.timezone)
         except Exception: raise ValueError('Invalid IANA timezone')
         return self

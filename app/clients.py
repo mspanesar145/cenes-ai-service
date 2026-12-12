@@ -67,3 +67,17 @@ class CenesClient:
                 log.info("AVAILABILITY_CHECK status=%s members=%s",r.status_code,len(ids))
                 return data
         except (httpx.HTTPError,ValueError,KeyError,TypeError): raise HTTPException(502,'Availability unavailable') from None
+
+    async def monthly_verified_availability(self, month, start, end, zone, ids):
+        if s.mock_mode: raise HTTPException(503,'Live availability disabled')
+        try:
+            async with httpx.AsyncClient(timeout=12) as c:
+                r=await c.post(s.availability_url+'/api/v1/availability/monthly',json={'month':month,'startTime':start,'endTime':end,'timezone':zone,'memberIds':ids},headers={'Authorization':'Bearer '+self.p.token})
+                r.raise_for_status()
+                result={}
+                for day in r.json()['days']:
+                    statuses={str(x['userId']):x['status'] for x in day['availability']['members']}
+                    if set(statuses)==set(ids) and all(v in ('AVAILABLE','BUSY') for v in statuses.values()):
+                        result[day['date']]=statuses
+                return result
+        except (httpx.HTTPError,ValueError,KeyError,TypeError): raise HTTPException(502,'Monthly availability unavailable') from None

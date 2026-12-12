@@ -37,3 +37,16 @@ def test_schedule(monkeypatch,mode):
 
 def test_weekend():
     assert {a.weekday() for a,b in candidates(question().planning,NOW)}=={5,6}
+
+def test_full_week_ranked(monkeypatch):
+    monkeypatch.setattr(settings,'mock_mode',False)
+    class Monthly(Client):
+        seen=set()
+        async def monthly_verified_availability(self,month,start,end,zone,ids):
+            self.seen.add(start)
+            return {f'2026-12-{d}':{i:'AVAILABLE' if d in (14,18,20) else 'BUSY' for i in ids} for d in range(14,21)}
+    c=Monthly(); q=Question(message='Plan',action='plan_smart',timezone='Asia/Kuala_Lumpur',planning={'day':'next_week','after_hour':0,'duration_hours':2})
+    r=asyncio.run(schedule(c,q,NOW))
+    assert {x['draft']['startTime'][:10] for x in r['slots']}=={'2026-12-14','2026-12-18','2026-12-20'}
+    assert min(c.seen)=='09:00' and max(c.seen)=='19:00'
+    assert r['planning_context']['duration_hours']==2
