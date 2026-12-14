@@ -32,6 +32,8 @@ async def upsert(user,event,body,vector):
         await c.execute('INSERT INTO ai_documents(user_id,event_id,body,embedding) VALUES (%s,%s,%s,%s::vector) ON CONFLICT(user_id,event_id) DO UPDATE SET body=excluded.body,embedding=excluded.embedding,updated_at=now()',(user,event,body,str(vector)))
 
 async def search(user,query,vector):
+    from .search_language import lexical_query
+    query=lexical_query(query)
     async with connection() as c:
-        cur=await c.execute('''WITH semantic AS (SELECT event_id,row_number() OVER(ORDER BY embedding <=> %s::vector) r FROM ai_documents WHERE user_id=%s ORDER BY embedding <=> %s::vector LIMIT 30), lexical AS (SELECT event_id,row_number() OVER(ORDER BY ts_rank_cd(to_tsvector('simple',body),plainto_tsquery('simple',%s)) DESC) r FROM ai_documents WHERE user_id=%s AND to_tsvector('simple',body) @@ plainto_tsquery('simple',%s) ORDER BY r LIMIT 30), scores AS (SELECT event_id,sum(score) score FROM (SELECT event_id,1.0/(60+r) score FROM semantic UNION ALL SELECT event_id,1.0/(60+r) FROM lexical) q GROUP BY event_id) SELECT event_id FROM scores ORDER BY score DESC LIMIT 8''',(str(vector),user,str(vector),query,user,query))
+        cur=await c.execute('''WITH semantic AS (SELECT event_id,row_number() OVER(ORDER BY embedding <=> %s::vector) r FROM ai_documents WHERE user_id=%s ORDER BY embedding <=> %s::vector LIMIT 30), lexical AS (SELECT event_id,row_number() OVER(ORDER BY ts_rank_cd(to_tsvector('simple',body),websearch_to_tsquery('simple',%s)) DESC) r FROM ai_documents WHERE user_id=%s AND to_tsvector('simple',body) @@ websearch_to_tsquery('simple',%s) ORDER BY r LIMIT 30), scores AS (SELECT event_id,sum(score) score FROM (SELECT event_id,1.0/(60+r) score FROM semantic UNION ALL SELECT event_id,1.0/(60+r) FROM lexical) q GROUP BY event_id) SELECT event_id FROM scores ORDER BY score DESC LIMIT 8''',(str(vector),user,str(vector),query,user,query))
         return [str(r[0]) for r in await cur.fetchall()]

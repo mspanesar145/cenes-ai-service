@@ -43,11 +43,17 @@ async def stream(q:Question,p:Principal=Depends(authenticate)):
     async def events():
         yield 'event: status\ndata: {"status":"processing"}\n\n'
         try:
-            task=asyncio.create_task(execute_chat(q,p))
+            queue=asyncio.Queue()
+            task=asyncio.create_task(execute_chat(q,p,queue.put_nowait))
             try:
                 while not task.done():
-                    done,_=await asyncio.wait({task},timeout=10)
-                    if not done: yield ': heartbeat\n\n'
+                    try:
+                        item=await asyncio.wait_for(queue.get(),timeout=1)
+                        yield "event: progress\ndata: "+json.dumps(item)+"\n\n"
+                    except asyncio.TimeoutError:
+                        yield ": heartbeat\n\n"
+                while not queue.empty():
+                    yield "event: progress\ndata: "+json.dumps(queue.get_nowait())+"\n\n"
                 result=task.result()
             finally:
                 if not task.done(): task.cancel()
@@ -55,7 +61,7 @@ async def stream(q:Question,p:Principal=Depends(authenticate)):
         except Exception: yield 'event: error\ndata: {"error":"Request failed"}\n\n'
     return StreamingResponse(events(),media_type='text/event-stream',headers={'Cache-Control':'no-store'})
 
-async def execute_chat(q,p):
+async def execute_chat(q,p,progress=None):
     start=time.monotonic(); result=None
     try:
         old=await conversations.load(p.user_id,q.conversation_id)
@@ -63,7 +69,7 @@ async def execute_chat(q,p):
         if old:
             q.history=[HistoryTurn(role=t['role'],content=t['content'][:4000]) for t in turns[-12:]]
             if planning: q.planning_context=Planning.model_validate(planning)
-        result=await run(CenesClient(p),q)
+        result=await run(CenesClient(p),q,progress=progress)
         if q.conversation_id:
             await conversations.save(p.user_id,q.conversation_id,turns+[{'role':'user','content':q.message},{'role':'assistant','content':result['answer'],'result':result}],result.get('planning_context',planning))
         return result

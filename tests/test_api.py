@@ -31,3 +31,19 @@ def test_verified_guests():
     d=Draft(title='Dinner',startTime='2027-01-01T10:00:00Z',endTime='2027-01-01T12:00:00Z',timezone='UTC',guest_names=['Neha'])
     assert resolve_guests(d,[{'userId':uid,'displayName':'Neha'}],'owner')==[{'userId':uid,'displayName':'Neha'}]
     with pytest.raises(ValueError): resolve_guests(d,[],'owner')
+
+def test_conversation_id_optional():
+    from app.models import Question
+    assert Question(message='hello').conversation_id is None
+
+def test_multilingual_lexical():
+    from app.search_language import lexical_query
+    assert 'wedding' in lexical_query('ਵਿਆਹ')
+    assert 'birthday' in lexical_query('जन्मदिन')
+
+def test_index_privacy():
+    from app.rag import indexable
+    event={'eventType':'NORMAL','visibility':'SHARED_WITH_MEMBERS','status':'ACTIVE'}
+    assert indexable(event)
+    for change in ({'eventType':'ME_TIME'},{'visibility':'PRIVATE'},{'status':'DELETED'},{'visibility':None}):
+        assert not indexable({**event,**change})
