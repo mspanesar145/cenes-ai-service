@@ -21,6 +21,10 @@ async def index(client):
             if old and old[0]==body: continue
             await store.upsert(client.p.user_id,e['id'],body,await embed(body,client.p.user_id))
         count+=1
+    if not truncated and not settings.mock_mode:
+        ids=[str(e['id']) for e in events if e.get('eventType')!='ME_TIME' and e.get('visibility')!='PRIVATE']
+        async with store.connection() as c:
+            await c.execute('DELETE FROM ai_documents WHERE user_id=%s AND NOT (event_id = ANY(%s::uuid[]))',(client.p.user_id,ids))
     return {'indexed':count,'truncated':truncated}
 
 async def retrieve(client,query):

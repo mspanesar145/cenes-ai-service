@@ -4,7 +4,7 @@ from mcp.server.fastmcp import FastMCP
 from .security import authenticate
 from fastapi.security import HTTPAuthorizationCredentials
 from .clients import CenesClient
-from .rag import retrieve
+from .read_tools import search_events as search_impl, list_events as list_impl
 
 mcp=FastMCP('Cenes read-only tools')
 def client():
@@ -12,11 +12,10 @@ def client():
 
 @mcp.tool()
 async def search_events(query:str):
-    return await retrieve(client(),query[:500])
+    return await search_impl(client(),query)
 
 @mcp.tool()
 async def list_events():
-    rows,limited=await client().events()
-    return {'events':rows,'truncated':limited}
+    return await list_impl(client())
 
 if __name__=='__main__': mcp.run(transport='stdio')

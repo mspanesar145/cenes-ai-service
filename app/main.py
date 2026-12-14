@@ -1,4 +1,10 @@
 import json
+import time
+import asyncio
+from uuid import UUID
+from . import conversations
+from .models import HistoryTurn, Planning
+from fastapi import HTTPException
 import logging
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,7 +28,7 @@ def health(): return {'status':'UP','mock':settings.mock_mode}
 @app.post('/api/v1/ai/chat')
 async def chat(q:Question,p:Principal=Depends(authenticate)):
     await reserve(p.user_id,request=True)
-    return await run(CenesClient(p),q)
+    return await execute_chat(q,p)
 @app.post('/api/v1/ai/search')
 async def search(q:Question,p:Principal=Depends(authenticate)):
     await reserve(p.user_id,request=True)
@@ -37,7 +43,57 @@ async def stream(q:Question,p:Principal=Depends(authenticate)):
     async def events():
         yield 'event: status\ndata: {"status":"processing"}\n\n'
         try:
-            result=await run(CenesClient(p),q)
+            task=asyncio.create_task(execute_chat(q,p))
+            try:
+                while not task.done():
+                    done,_=await asyncio.wait({task},timeout=10)
+                    if not done: yield ': heartbeat\n\n'
+                result=task.result()
+            finally:
+                if not task.done(): task.cancel()
             yield 'event: result\ndata: '+json.dumps(result)+'\n\n'
         except Exception: yield 'event: error\ndata: {"error":"Request failed"}\n\n'
     return StreamingResponse(events(),media_type='text/event-stream',headers={'Cache-Control':'no-store'})
+
+async def execute_chat(q,p):
+    start=time.monotonic(); result=None
+    try:
+        old=await conversations.load(p.user_id,q.conversation_id)
+        turns,planning=old or ([],None)
+        if old:
+            q.history=[HistoryTurn(role=t['role'],content=t['content'][:4000]) for t in turns[-12:]]
+            if planning: q.planning_context=Planning.model_validate(planning)
+        result=await run(CenesClient(p),q)
+        if q.conversation_id:
+            await conversations.save(p.user_id,q.conversation_id,turns+[{'role':'user','content':q.message},{'role':'assistant','content':result['answer'],'result':result}],result.get('planning_context',planning))
+        return result
+    finally:
+        try: await conversations.metric(p.user_id,q.action or 'agent',result,result is None,int((time.monotonic()-start)*1000))
+        except Exception: logging.getLogger('uvicorn.error').warning('AI_METRIC_WRITE_FAILED')
+
+@app.get('/api/v1/ai/conversations')
+async def conversations_list(p:Principal=Depends(authenticate)):
+    return await conversations.listing(p.user_id)
+
+@app.get('/api/v1/ai/conversations/{cid}')
+async def conversation_get(cid:UUID,p:Principal=Depends(authenticate)):
+    row=await conversations.load(p.user_id,cid)
+    if not row: raise HTTPException(404,'Conversation not found')
+    return {'turns':row[0],'planning_context':row[1]}
+
+@app.delete('/api/v1/ai/conversations/{cid}')
+async def conversation_delete(cid:UUID,p:Principal=Depends(authenticate)):
+    await conversations.delete(p.user_id,cid)
+    return {'deleted':True}
+
+@app.get('/api/v1/ai/friends')
+async def ai_friends(p:Principal=Depends(authenticate)):
+    return [{'userId':str(x['userId']),'displayName':x.get('displayName') or 'Friend'} for x in await CenesClient(p).friends() if str(x['userId'])!=p.user_id]
+
+@app.get('/api/v1/ai/usage')
+async def ai_usage(p:Principal=Depends(authenticate)):
+    if settings.mock_mode: return []
+    from .store import connection
+    async with connection() as c:
+        cur=await c.execute("SELECT model,feature,sum(input_tokens),sum(output_tokens),sum(cached_tokens),CASE WHEN count(estimated_usd)=count(*) THEN sum(estimated_usd) END FROM ai_provider_usage WHERE user_id=%s AND created_at>=date_trunc('month',now()) GROUP BY model,feature",(p.user_id,))
+        return [{'model':m,'feature':f,'input_tokens':i,'output_tokens':o,'cached_tokens':k,'estimated_usd':str(v) if v is not None else None} for m,f,i,o,k,v in await cur.fetchall()]

@@ -9,9 +9,16 @@ def model():
 async def embed(text, user_id):
     if s.mock_mode: return [1.0]+[0.0]*1535
     if not s.openai_api_key: raise HTTPException(503,'Embedding provider not configured')
-    from .store import reserve
-    await reserve(user_id,len(text.encode('utf-8'))+32)
-    from langchain_openai import OpenAIEmbeddings
+    from .store import reserve, settle
+    from .costs import record
+    from openai import AsyncOpenAI
+    reserved=len(text.encode('utf-8'))+32
+    day=await reserve(user_id,reserved)
     try:
-        return await OpenAIEmbeddings(model=s.embedding_model,api_key=s.openai_api_key,dimensions=1536,max_retries=0,request_timeout=25).aembed_query(text)
+        async with AsyncOpenAI(api_key=s.openai_api_key,max_retries=0,timeout=25) as api:
+            result=await api.embeddings.create(model=s.embedding_model,input=text,dimensions=1536)
+        actual=result.usage.total_tokens
+        await settle(user_id,day,reserved,actual)
+        await record(user_id,s.embedding_model,'embedding',actual,embedding=True)
+        return result.data[0].embedding
     except Exception: raise HTTPException(502,'Embedding provider unavailable') from None

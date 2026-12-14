@@ -21,5 +21,9 @@ class Settings(BaseSettings):
     monthly_token_budget: int = 2000000
     max_output_tokens: int = 800
     max_pages: int = 5
+    input_usd_per_million: float | None = None
+    output_usd_per_million: float | None = None
+    cached_usd_per_million: float | None = None
+    embedding_usd_per_million: float | None = None
 
 settings = Settings()
