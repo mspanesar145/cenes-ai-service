@@ -41,6 +41,7 @@ class EventFilter(BaseModel):
         return self
 
 class Question(BaseModel):
+    conversation_id: UUID | None = None
     history: list[HistoryTurn] = Field(default_factory=list,max_length=12)
     message: str = Field(min_length=1,max_length=2000)
     action: Literal["this_week","next_week","celebrations","plan_dinner","plan_smart"] | None = None
