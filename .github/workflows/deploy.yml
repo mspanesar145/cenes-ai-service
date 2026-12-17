@@ -1,48 +1,152 @@
 name: Deploy AI staging
+
 on:
   workflow_dispatch:
   push:
     branches: [master]
+
 permissions:
   contents: read
   id-token: write
+
+concurrency:
+  group: cenes-ai-staging-deployment
+  cancel-in-progress: false
+
 jobs:
   deploy-stage:
     name: Deploy to Staging
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment: Stage
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt pytest && python -m pytest -q
-      - uses: aws-actions/configure-aws-credentials@v4
+
+      - name: Install dependencies and run tests
+        run: |
+          pip install -r requirements.txt pytest
+          python -m pytest -q
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-west-1
-      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
         id: ecr
-      - id: image
+
+      - name: Build and push Docker image
+        id: image
         run: |
           IMAGE=${{ steps.ecr.outputs.registry }}/cenes-staging-ai-service:${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}
+
           docker build -t "$IMAGE" .
           docker push "$IMAGE"
+
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-      - run: |
-          aws ecs describe-task-definition --task-definition cenes-staging-ai-task --query taskDefinition > task.json
-          jq 'del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt)' task.json > task-clean.json
-      - uses: aws-actions/amazon-ecs-render-task-definition@v1
-        id: render
+
+      - name: Download current ECS task definition
+        run: |
+          CURRENT_TASK=$(aws ecs describe-services \
+            --cluster cenes-staging-cluster \
+            --services cenes-staging-ai-service \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          aws ecs describe-task-definition \
+            --task-definition "$CURRENT_TASK" \
+            --query taskDefinition > task.json
+
+          jq 'del(
+            .taskDefinitionArn,
+            .revision,
+            .status,
+            .requiresAttributes,
+            .compatibilities,
+            .registeredAt,
+            .registeredBy,
+            .deregisteredAt
+          )' task.json > task-clean.json
+
+      - name: Validate required containers
+        run: |
+          jq -e '
+            ([.containerDefinitions[].name] | index("ai-service")) != null
+            and
+            ([.containerDefinitions[].name] | index("ai-kafka-worker")) != null
+          ' task-clean.json
+
+      - name: Render AI API container
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        id: render-api
         with:
           task-definition: task-clean.json
           container-name: ai-service
           image: ${{ steps.image.outputs.image }}
-      - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+
+      - name: Render Kafka worker container
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        id: render-worker
         with:
-          task-definition: ${{ steps.render.outputs.task-definition }}
+          task-definition: ${{ steps.render-api.outputs.task-definition }}
+          container-name: ai-kafka-worker
+          image: ${{ steps.image.outputs.image }}
+
+      - name: Deploy ECS task definition
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render-worker.outputs.task-definition }}
           cluster: cenes-staging-cluster
           service: cenes-staging-ai-service
           wait-for-service-stability: true
           wait-for-minutes: 30
+
+      - name: Verify deployed containers
+        env:
+          EXPECTED_IMAGE: ${{ steps.image.outputs.image }}
+        run: |
+          TASKS=$(aws ecs list-tasks \
+            --cluster cenes-staging-cluster \
+            --service-name cenes-staging-ai-service \
+            --desired-status RUNNING \
+            --query 'taskArns[]' \
+            --output text)
+
+          if [ -z "$TASKS" ] || [ "$TASKS" = "None" ]; then
+            echo "No running tasks found"
+            exit 1
+          fi
+
+          aws ecs describe-tasks \
+            --cluster cenes-staging-cluster \
+            --tasks $TASKS \
+            --output json > deployed-tasks.json
+
+          jq -e --arg image "$EXPECTED_IMAGE" '
+            (.tasks | length > 0)
+            and
+            all(.tasks[];
+              any(.containers[];
+                .name == "ai-service"
+                and .lastStatus == "RUNNING"
+                and .image == $image
+              )
+              and
+              any(.containers[];
+                .name == "ai-kafka-worker"
+                and .lastStatus == "RUNNING"
+                and .image == $image
+              )
+            )
+          ' deployed-tasks.json
+
+          echo "Both AI containers are running the latest image"
